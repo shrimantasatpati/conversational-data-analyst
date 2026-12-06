@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { env } from "../config/env.js";
 import type { BankingDatabase } from "../db/database.js";
-import { AnalystService, UnsafeSqlError } from "../services/analystService.js";
+import { AnalystService, SqlSchemaError, UnsafeSqlError } from "../services/analystService.js";
 import { UnsafeQuestionError, UnsupportedQuestionError } from "../services/nl2sql.js";
 import type { AnalystErrorResponse } from "../types/api.js";
 
@@ -86,13 +86,14 @@ export function createAnalystRouter(db: BankingDatabase): Router {
         return;
       }
 
-      if (err instanceof UnsupportedQuestionError) {
+      if (err instanceof UnsupportedQuestionError || err instanceof SqlSchemaError) {
         const errorBody: AnalystErrorResponse = {
           success: false,
           error: {
             code: "UNSUPPORTED_QUESTION",
             message: err.message,
-            suggestions: err.suggestions
+            suggestions:
+              err instanceof UnsupportedQuestionError ? err.suggestions : undefined
           }
         };
         res.status(422).json(errorBody);

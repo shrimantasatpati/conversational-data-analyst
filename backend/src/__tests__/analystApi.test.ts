@@ -93,4 +93,17 @@ describe("Conversational Data Analyst API", () => {
     expect(res.body.error.code).toBe("UNSUPPORTED_QUESTION");
     expect(res.body.error.suggestions.length).toBeGreaterThan(0);
   });
+
+  it("catches hallucinated column names via SQLite EXPLAIN pre-flight validation", async () => {
+    const validCheck = await db.validateQueryPlan("SELECT branch_name, city FROM branches LIMIT 5");
+    expect(validCheck.ok).toBe(true);
+
+    const invalidCheck = await db.validateQueryPlan(
+      "SELECT nonexistent_manager_col FROM branches LIMIT 5"
+    );
+    expect(invalidCheck.ok).toBe(false);
+    if (!invalidCheck.ok) {
+      expect(invalidCheck.error).toContain("no such column");
+    }
+  });
 });

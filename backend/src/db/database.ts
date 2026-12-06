@@ -52,6 +52,22 @@ export class BankingDatabase {
     return db;
   }
 
+  async validateQueryPlan(sql: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    await this.initialize();
+    const db = this.openReadOnlySession();
+    try {
+      db.exec(`EXPLAIN QUERY PLAN ${sql}`);
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "SQLite schema validation failed."
+      };
+    } finally {
+      db.close();
+    }
+  }
+
   async executeReadOnlySelect(sql: string): Promise<{
     columns: string[];
     rows: Array<Record<string, string | number | null>>;

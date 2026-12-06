@@ -711,6 +711,60 @@ export async function synthesizeLlmSummary(
   }
 }
 
+export async function repairSqlWithLlm(
+  question: string,
+  schemaPrompt: string,
+  failedSql: string,
+  sqliteError: string
+): Promise<string | null> {
+  if (env.LLM_PROVIDER === "mock" || !env.LLM_API_KEY.trim()) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(`${env.LLM_BASE_URL.replace(/\/$/, "")}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${env.LLM_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: env.LLM_MODEL,
+        temperature: 0,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content: `You are a SQLite SQL repair assistant. Fix the SQL query so it executes cleanly against this exact schema:
+${schemaPrompt}
+
+Rules:
+- Return ONLY ONE valid read-only SQLite SELECT or WITH...SELECT query.
+- Use ONLY exact table and column names from the schema above.
+- Output strict JSON only: {"sql": string}`
+          },
+          {
+            role: "user",
+            content: JSON.stringify({ question, failedSql, sqliteError })
+          }
+        ]
+      })
+    });
+
+    if (!response.ok) return null;
+    const payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const content = payload.choices?.[0]?.message?.content;
+    if (!content) return null;
+
+    const parsed = JSON.parse(content) as { sql?: string };
+    return parsed.sql ? stripSqlFences(parsed.sql) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function generateQueryPlan(question: string, schemaPrompt: string): Promise<QueryPlan> {
   detectMaliciousPrompt(question);
 
