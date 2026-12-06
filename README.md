@@ -2,6 +2,9 @@
 
 A full-stack TypeScript application where users ask natural-language banking questions and receive structured answers backed by a relational SQLite database, complete with KPI cards, interactive Recharts visualizations (Bar & Line charts), tabular results, SQL inspection, and 1-click copy/export controls.
 
+* **Live Demo (Vercel):** https://conversational-data-analyst-phi.vercel.app
+* **GitHub Repository:** https://github.com/shrimantasatpati/conversational-data-analyst
+
 ---
 
 ## 1. Architecture
