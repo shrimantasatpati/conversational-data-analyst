@@ -39,6 +39,7 @@ export interface AnalystQueryResponse {
   relevantTables: string[];
   sql: string;
   aiMode: "llm" | "deterministic";
+  aiModel?: string;
   textualAnswer: string;
   kpis: KpiCard[];
   chart: ChartConfig | null;

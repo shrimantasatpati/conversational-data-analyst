@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
+import { env } from "../config/env.js";
 import type { BankingDatabase } from "../db/database.js";
 import { AnalystService, UnsafeSqlError } from "../services/analystService.js";
 import { UnsafeQuestionError, UnsupportedQuestionError } from "../services/nl2sql.js";
@@ -20,9 +21,14 @@ export function createAnalystRouter(db: BankingDatabase): Router {
   router.get("/health", async (_req: Request, res: Response) => {
     try {
       const schema = await db.getSchemaSummary();
+      const aiMode =
+        env.LLM_PROVIDER !== "mock" && env.LLM_API_KEY.trim().length > 0
+          ? `${env.LLM_PROVIDER}:${env.LLM_MODEL}`
+          : "deterministic";
       res.json({
         status: "ok",
         database: "sqlite",
+        aiMode,
         tables: schema.map((t) => ({ name: t.tableName, rows: t.rowCount }))
       });
     } catch (err) {

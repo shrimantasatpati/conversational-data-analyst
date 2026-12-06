@@ -15,6 +15,26 @@ export function rowsToCsv(
   return [header, ...lines].join("\n");
 }
 
+export function rowsToMarkdown(
+  columns: string[],
+  rows: Array<Record<string, string | number | null>>
+): string {
+  if (columns.length === 0) return "";
+
+  const escapeMdCell = (val: string | number | null | undefined): string => {
+    if (val === null || val === undefined) return "—";
+    return String(val).replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+  };
+
+  const header = `| ${columns.map(escapeMdCell).join(" | ")} |`;
+  const separator = `| ${columns.map(() => "---").join(" | ")} |`;
+  const body = rows.map(
+    (row) => `| ${columns.map((col) => escapeMdCell(row[col])).join(" | ")} |`
+  );
+
+  return [header, separator, ...body].join("\n");
+}
+
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
@@ -24,7 +44,10 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-export async function copyChartAsPng(containerEl: HTMLElement | null): Promise<boolean> {
+export async function copyChartAsPng(
+  containerEl: HTMLElement | null,
+  backgroundColor = "#0f172a"
+): Promise<boolean> {
   if (!containerEl) return false;
   const svg = containerEl.querySelector("svg.recharts-surface");
   if (!svg) return false;
@@ -52,7 +75,7 @@ export async function copyChartAsPng(containerEl: HTMLElement | null): Promise<b
     const ctx = canvas.getContext("2d");
     if (!ctx) return false;
 
-    ctx.fillStyle = "#0f172a";
+    ctx.fillStyle = backgroundColor;
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(img, 0, 0, width, height);
 

@@ -1,6 +1,6 @@
 import type { BankingDatabase } from "../db/database.js";
 import type { AnalystQueryResponse } from "../types/api.js";
-import { generateQueryPlan } from "./nl2sql.js";
+import { generateQueryPlan, synthesizeLlmSummary } from "./nl2sql.js";
 import { validateAndSanitizeSql } from "./sqlValidator.js";
 
 export class UnsafeSqlError extends Error {
@@ -30,7 +30,11 @@ export class AnalystService {
     }
 
     const result = await this.db.executeReadOnlySelect(validation.sanitizedSql);
-    const { textualAnswer, kpis } = plan.buildSummary(result.rows);
+    const fallbackSummary = plan.buildSummary(result.rows);
+    const { textualAnswer, kpis } =
+      plan.aiMode === "llm"
+        ? await synthesizeLlmSummary(question, validation.sanitizedSql, result.rows, fallbackSummary)
+        : fallbackSummary;
 
     return {
       success: true,
@@ -38,6 +42,7 @@ export class AnalystService {
       relevantTables: validation.referencedTables,
       sql: validation.sanitizedSql,
       aiMode: plan.aiMode,
+      aiModel: plan.aiModel,
       textualAnswer,
       kpis,
       chart: result.rows.length > 0 ? plan.chart : null,

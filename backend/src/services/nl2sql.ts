@@ -5,6 +5,7 @@ export interface QueryPlan {
   relevantTables: string[];
   sql: string;
   aiMode: "llm" | "deterministic";
+  aiModel?: string;
   chart: ChartConfig | null;
   buildSummary: (rows: Array<Record<string, string | number | null>>) => {
     textualAnswer: string;
@@ -503,23 +504,74 @@ ORDER BY tx_count DESC`,
   );
 }
 
+function stripSqlFences(sql: string): string {
+  return sql
+    .replace(/^```(?:sql)?\s*/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+}
+
+function buildFallbackKpisFromRows(
+  rows: Array<Record<string, string | number | null>>,
+  chart: ChartConfig | null
+): KpiCard[] {
+  const kpis: KpiCard[] = [{ label: "Rows Returned", value: String(rows.length) }];
+  if (!rows.length) return kpis;
+
+  const first = rows[0];
+  const labelKey = chart?.xKey && first[chart.xKey] !== undefined ? chart.xKey : Object.keys(first)[0];
+  const numericKey = Object.keys(first).find((k) => typeof first[k] === "number" && k !== "branch_id" && k !== "customer_id");
+
+  if (numericKey) {
+    const sum = rows.reduce((acc, r) => acc + Number(r[numericKey] ?? 0), 0);
+    const isMoney = /amount|value|revenue|spend/i.test(numericKey);
+    const isPct = /pct|rate|percent/i.test(numericKey);
+    const topVal = Number(first[numericKey] ?? 0);
+
+    kpis.push({
+      label: `Top ${String(first[labelKey] ?? "Result")}`,
+      value: isMoney ? formatUsd(topVal) : isPct ? `${topVal}%` : topVal.toLocaleString("en-US")
+    });
+    if (!isPct) {
+      kpis.push({
+        label: `Total ${numericKey.replace(/_/g, " ")}`,
+        value: isMoney ? formatUsd(sum) : sum.toLocaleString("en-US", { maximumFractionDigits: 2 })
+      });
+    }
+  }
+  return kpis.slice(0, 4);
+}
+
 async function planQueryWithLlm(question: string, schemaPrompt: string): Promise<QueryPlan> {
   const systemPrompt = `You are a Banking Conversational Data Analyst SQL generator for SQLite.
 Available tables and columns:
 ${schemaPrompt}
 
+Relationships & Enum Values:
+- customers.branch_id -> branches.branch_id
+- onboarding_applications.customer_id -> customers.customer_id, onboarding_applications.branch_id -> branches.branch_id
+- transactions.customer_id -> customers.customer_id, transactions.branch_id -> branches.branch_id
+- segment IN ('Retail', 'SME', 'Corporate')
+- onboarding_applications.status IN ('Approved', 'Rejected', 'Pending')
+- transactions.status IN ('Completed', 'Failed', 'Reversed')
+- Dates are ISO 'YYYY-MM-DD' strings; use strftime('%Y-%m', col) for monthly grouping.
+
 Rules:
-- Generate ONLY ONE valid read-only SQLite SELECT or WITH...SELECT query.
+- If the question is NOT related to the banking schema above, return {"status":"unsupported","reason":"..."}.
+- Otherwise generate ONLY ONE valid read-only SQLite SELECT or WITH...SELECT query.
 - Never use INSERT, UPDATE, DELETE, DROP, ALTER, PRAGMA, comments (-- or /*), or multiple statements.
 - Output strict JSON only with keys:
   {
+    "status": "ok" | "unsupported",
+    "reason": string,
     "relevantTables": string[],
     "sql": string,
     "chartType": "bar" | "line" | "none",
     "chartTitle": string,
     "xKey": string,
     "yKeys": [{"key": string, "label": string}],
-    "summaryTemplate": string
+    "valuePrefix": string,
+    "valueSuffix": string
   }`;
 
   const response = await fetch(`${env.LLM_BASE_URL.replace(/\/$/, "")}/chat/completions`, {
@@ -552,23 +604,36 @@ Rules:
   }
 
   const parsed = JSON.parse(content) as {
-    relevantTables: string[];
-    sql: string;
-    chartType: "bar" | "line" | "none";
-    chartTitle: string;
-    xKey: string;
-    yKeys: Array<{ key: string; label: string }>;
-    summaryTemplate: string;
+    status?: "ok" | "unsupported";
+    reason?: string;
+    relevantTables?: string[];
+    sql?: string;
+    chartType?: "bar" | "line" | "none";
+    chartTitle?: string;
+    xKey?: string;
+    yKeys?: Array<{ key: string; label: string }>;
+    valuePrefix?: string;
+    valueSuffix?: string;
   };
+
+  if (parsed.status === "unsupported" || !parsed.sql) {
+    throw new UnsupportedQuestionError(
+      parsed.reason ||
+        "That question does not map to the banking datasets (branches, customers, onboarding_applications, transactions).",
+      SUGGESTED_QUESTIONS
+    );
+  }
 
   const palette = ["#38bdf8", "#818cf8", "#34d399", "#fb923c"];
   const chart: ChartConfig | null =
-    parsed.chartType === "none" || !parsed.xKey || !parsed.yKeys?.length
+    !parsed.chartType || parsed.chartType === "none" || !parsed.xKey || !parsed.yKeys?.length
       ? null
       : {
           type: parsed.chartType,
           title: parsed.chartTitle || "Query Results",
           xKey: parsed.xKey,
+          valuePrefix: parsed.valuePrefix || undefined,
+          valueSuffix: parsed.valueSuffix || undefined,
           series: parsed.yKeys.map((y, idx) => ({
             key: y.key,
             label: y.label,
@@ -578,25 +643,84 @@ Rules:
 
   return {
     relevantTables: parsed.relevantTables ?? [],
-    sql: parsed.sql,
+    sql: stripSqlFences(parsed.sql),
     aiMode: "llm",
+    aiModel: `${env.LLM_PROVIDER}:${env.LLM_MODEL}`,
     chart,
     buildSummary: (rows) => ({
-      textualAnswer: parsed.summaryTemplate
-        ? `${parsed.summaryTemplate} (Returned ${rows.length} rows.)`
-        : `Query completed and returned ${rows.length} rows from ${parsed.relevantTables?.join(", ") || "the banking database"}.`,
-      kpis: [{ label: "Rows Returned", value: String(rows.length) }]
+      textualAnswer: `Returned ${rows.length} rows from ${parsed.relevantTables?.join(", ") || "the banking database"}.`,
+      kpis: buildFallbackKpisFromRows(rows, chart)
     })
   };
+}
+
+export async function synthesizeLlmSummary(
+  question: string,
+  sql: string,
+  rows: Array<Record<string, string | number | null>>,
+  fallback: { textualAnswer: string; kpis: KpiCard[] }
+): Promise<{ textualAnswer: string; kpis: KpiCard[] }> {
+  if (env.LLM_PROVIDER === "mock" || !env.LLM_API_KEY.trim()) {
+    return fallback;
+  }
+
+  try {
+    const sampleRows = rows.slice(0, 30);
+    const response = await fetch(`${env.LLM_BASE_URL.replace(/\/$/, "")}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${env.LLM_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: env.LLM_MODEL,
+        temperature: 0,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are a factual Banking Data Analyst. Summarize ONLY the provided SQL query results in 1-2 crisp sentences and up to 3 KPI cards. Never invent numbers not present in the rows. Return JSON: {\"textualAnswer\": string, \"kpis\": [{\"label\": string, \"value\": string, \"helper\": string}]}"
+          },
+          {
+            role: "user",
+            content: JSON.stringify({ question, sql, totalRows: rows.length, rows: sampleRows })
+          }
+        ]
+      })
+    });
+
+    if (!response.ok) return fallback;
+    const payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const content = payload.choices?.[0]?.message?.content;
+    if (!content) return fallback;
+
+    const parsed = JSON.parse(content) as {
+      textualAnswer?: string;
+      kpis?: KpiCard[];
+    };
+
+    return {
+      textualAnswer: parsed.textualAnswer?.trim() || fallback.textualAnswer,
+      kpis: Array.isArray(parsed.kpis) && parsed.kpis.length > 0 ? parsed.kpis.slice(0, 4) : fallback.kpis
+    };
+  } catch {
+    return fallback;
+  }
 }
 
 export async function generateQueryPlan(question: string, schemaPrompt: string): Promise<QueryPlan> {
   detectMaliciousPrompt(question);
 
-  if (env.LLM_PROVIDER === "openai" && env.LLM_API_KEY.trim().length > 0) {
+  if (env.LLM_PROVIDER !== "mock" && env.LLM_API_KEY.trim().length > 0) {
     try {
       return await planQueryWithLlm(question, schemaPrompt);
-    } catch {
+    } catch (err) {
+      if (err instanceof UnsupportedQuestionError) {
+        throw err;
+      }
       // Gracefully fall back to deterministic query planner if external LLM call fails
       return planQueryDeterministically(question);
     }

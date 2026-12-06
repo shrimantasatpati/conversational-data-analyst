@@ -6,8 +6,12 @@ async function bootstrap() {
   await db.initialize();
 
   app.listen(env.PORT, () => {
+    const activeLlm =
+      env.LLM_PROVIDER !== "mock" && env.LLM_API_KEY
+        ? `${env.LLM_PROVIDER} (${env.LLM_MODEL})`
+        : "deterministic (local fallback)";
     console.log(`Conversational Data Analyst API listening on http://localhost:${env.PORT}`);
-    console.log(`AI Mode: ${env.LLM_PROVIDER === "openai" && env.LLM_API_KEY ? env.LLM_MODEL : "deterministic (local)"}`);
+    console.log(`AI Mode: ${activeLlm}`);
   });
 }
 
