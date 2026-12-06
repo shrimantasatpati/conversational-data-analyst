@@ -20,7 +20,7 @@ const parsed = envSchema.parse(process.env);
 const DEFAULT_PROVIDER_CONFIG: Record<string, { baseUrl: string; model: string }> = {
   groq: {
     baseUrl: "https://api.groq.com/openai/v1",
-    model: "llama-3.3-70b-versatile"
+    model: "openai/gpt-oss-120b"
   },
   gemini: {
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",

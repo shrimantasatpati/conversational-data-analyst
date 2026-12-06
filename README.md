@@ -46,7 +46,7 @@ Node.js + Express + TypeScript (Zod validation, Helmet, CORS)
 
 ### Quick Start
 1. Copy `.env.example` to `.env`.
-   * **Real LLM Mode (Recommended — Free Tier via Groq):** Create a free API key at [console.groq.com](https://console.groq.com) and set `LLM_PROVIDER=groq`, `LLM_API_KEY=gsk_...`, `LLM_MODEL=llama-3.3-70b-versatile`. (Also supports `gemini` with `gemini-2.5-flash`, or `openai`.)
+   * **Real LLM Mode (Recommended — Free Tier via Groq):** Create a free API key at [console.groq.com](https://console.groq.com) and set `LLM_PROVIDER=groq`, `LLM_API_KEY=gsk_...`, `LLM_MODEL=openai/gpt-oss-120b`. (Also supports `gemini` with `gemini-2.5-flash`, or `openai`.)
    * **Zero-Key Deterministic Mode:** Leave `LLM_API_KEY` empty (or set `LLM_PROVIDER=mock`) to run with the built-in deterministic banking planner immediately.
    ```bash
    cp .env.example .env
