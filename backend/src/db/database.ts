@@ -1,9 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import initSqlJs, { type Database, type SqlJsStatic } from "sql.js";
 import { buildSeededDatabase } from "./seed.js";
 import type { TableSchemaInfo } from "../types/api.js";
 import { ALLOWED_TABLES } from "../services/sqlValidator.js";
+
+const require = createRequire(import.meta.url);
 
 export class BankingDatabase {
   private sqlModule: SqlJsStatic | null = null;
@@ -16,13 +19,26 @@ export class BankingDatabase {
 
   async initialize(): Promise<void> {
     if (!this.sqlModule) {
-      this.sqlModule = await initSqlJs();
+      const wasmPath = require.resolve("sql.js/dist/sql-wasm.wasm");
+      this.sqlModule = await initSqlJs({
+        locateFile: () => wasmPath
+      });
     }
 
-    if (!fs.existsSync(this.dbPath)) {
-      this.dbBinary = await buildSeededDatabase(this.dbPath);
-    } else {
+    if (this.dbBinary) {
+      return;
+    }
+
+    if (fs.existsSync(this.dbPath)) {
       this.dbBinary = new Uint8Array(fs.readFileSync(this.dbPath));
+      return;
+    }
+
+    // In read-only serverless environments (e.g. Vercel), seed purely in memory if disk write is unavailable
+    try {
+      this.dbBinary = await buildSeededDatabase(this.dbPath);
+    } catch {
+      this.dbBinary = await buildSeededDatabase();
     }
   }
 

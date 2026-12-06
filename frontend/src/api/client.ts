@@ -5,7 +5,8 @@ import type {
 } from "../types/analyst";
 
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:4000/api";
+  import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ||
+  (import.meta.env.PROD ? "/api" : "http://localhost:4000/api");
 
 export class ApiRequestError extends Error {
   public readonly payload: AnalystErrorPayload["error"];

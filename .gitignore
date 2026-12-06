@@ -3,6 +3,7 @@ dist/
 backend/dist/
 frontend/dist/
 backend/data/*.db
+.vercel
 .env
 *.log
 .DS_Store
