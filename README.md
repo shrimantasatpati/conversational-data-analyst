@@ -4,7 +4,7 @@ A full-stack TypeScript application where users ask natural-language banking que
 
 * **Live Demo (Vercel):** https://conversational-data-analyst-phi.vercel.app
 * **GitHub Repository:** https://github.com/shrimantasatpati/conversational-data-analyst
-
+* **Demo Video/ Walkthrough:** https://drive.google.com/file/d/19q0I0AqliUstDNUUCFVXJw1Pmq-Qr6o4/view?usp=sharing
 ---
 
 ## 1. Architecture
